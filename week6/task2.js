@@ -69,7 +69,7 @@ vec3 directPBR(vec3 N,vec3 V,vec3 L,vec3 base,float rough,float metal,float atte
  float nh=max(dot(N,H),0.0),vh=max(dot(V,H),0.0);
  float a=rough*rough,a2=a*a;
  float den=nh*nh*(a2-1.0)+1.0;
- float D=a2/max(PI*den*den,1e-6);
+ float D=a2/max(PI*den*den,1e-12);
  float k=(rough+1.0)*(rough+1.0)/8.0;
  float G=(nl/(nl*(1.0-k)+k))*(nv/(nv*(1.0-k)+k));
  vec3 F0=mix(vec3(0.04),base,metal);
@@ -89,8 +89,8 @@ void main(){
  float landMask=smoothstep(.46,.54,terrain);
  float waterMask=(1.0-landMask);
  float cloudNoise=fbm(surface*10.0+vec3(vUV*4.0,7.1));
- float cloudMask=smoothstep(.61,.75,cloudNoise);
- if(uViewMode>0.5&&uViewMode<1.5){outColor=vec4(vec3(climate),1.0);return;}
+ float cloudMask=smoothstep(.53,.66,cloudNoise);
+ if(uViewMode>0.5&&uViewMode<1.5){outColor=vec4(vec3(mix(1.0,landMask,climate)),1.0);return;}
  if(uViewMode>1.5){outColor=vec4(0.0,0.0,0.0,1.0);return;}
 
  vec3 wastelandBase=srgbToLinear(texture(uWastelandTexture,vUV).rgb)*uTint;
@@ -103,11 +103,12 @@ void main(){
  vec3 terrainARM=texture(uTerrainARM,vUV).rgb;
  float ao=mix(wastelandARM.r,terrainARM.r,climate);
  float earthLikeRoughness=mix(terrainARM.g,.045,waterMask);
- earthLikeRoughness=mix(earthLikeRoughness,.32,cloudMask*.82);
+ earthLikeRoughness=mix(earthLikeRoughness,.85,cloudMask*.82);
  float wastelandRoughness=clamp(wastelandARM.g,.58,1.0);
  float rough=mix(wastelandRoughness,earthLikeRoughness,climate);
  float wastelandMetal=wastelandARM.b;
- float earthLikeMetal=mix(terrainARM.b,.32,waterMask);
+ float earthLikeMetal=mix(terrainARM.b,0.0,waterMask);
+ earthLikeMetal=mix(earthLikeMetal,0.0,cloudMask*.82);
  float metal=mix(wastelandMetal,earthLikeMetal,climate);
 
  vec3 dp1=dFdx(vP),dp2=dFdy(vP);
@@ -124,7 +125,7 @@ void main(){
  float surfaceHeight=landMask*climate*.025+cloudMask*climate*.006;
  mapN.xy+=vec2(dFdx(surfaceHeight),dFdy(surfaceHeight))*12.0;
  N=normalize(mat3(T*inv,B*inv,N)*normalize(mapN));
- N=normalize(mix(N,normalize(vN),waterMask*climate*.8));
+ N=normalize(mix(N,normalize(vN),waterMask*climate*(1.0-cloudMask*.82)*.95));
 
  vec3 color=directPBR(N,V,L,base,rough,metal,attenuation);
  vec3 F0=mix(vec3(0.04),base,metal);
@@ -133,7 +134,8 @@ void main(){
  vec2 envUV=vec2(atan(reflected.z,reflected.x)/(2.0*PI)+0.5,
                  asin(clamp(reflected.y,-1.0,1.0))/PI+0.5);
  vec3 envColor=srgbToLinear(textureLod(uEnv,envUV,rough*7.0).rgb);
- color+=uEnvPower*ao*envColor*F0;
+ vec3 envF=F0+(1.0-F0)*pow(1.0-max(dot(N,V),0.0),5.0);
+ color+=uEnvPower*ao*envColor*envF;
  color=max(color,vec3(0.0));
  color=color/(1.0+color);
  outColor=vec4(linearToSrgb(color),1.0);
@@ -347,8 +349,8 @@ const S=D.UI('#ui',[
  {id:'eventAmount',label:'주위 먼지 집적도 · 고리 농도',min:0,max:100,step:1,value:45,fmt:v=>`${Math.round(v)}%`},
  {id:'viewMode',type:'select',label:'계산 결과 보기',value:'0',options:[
   {value:'0',label:'PBR 재질'},
-  {value:'1',label:'물, 대륙 분포'},
-  {value:'2',label:'행성 고리'}]},
+  {value:'1',label:'물 대륙 분포 마스크'},
+  {value:'2',label:'행성고리 마스크'}]},
  {id:'selfRotation',type:'check',label:'행성 자전',value:true},
  {id:'compare',type:'check',label:'기본 행성과 비교 (두 조건 0)',value:false}
 ]);

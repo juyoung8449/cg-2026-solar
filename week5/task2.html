@@ -114,6 +114,11 @@ float hash21(vec2 p) {
 }
 
 void main() {
+  if (uLightEnable.x + uLightEnable.y + uLightEnable.z < 0.5) {
+    fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
+
   vec2 uv = gl_FragCoord.xy / uResolution;
   vec2 point = vec2(uv.x * uResolution.x / uResolution.y, uv.y);
   vec2 starCell = floor(gl_FragCoord.xy / 90.0);
@@ -166,7 +171,6 @@ uniform vec3  uLightPos;
 uniform vec3  uPulsarPos;
 uniform vec3  uMeteorPos;
 uniform vec3  uFlareDirection;
-uniform vec3  uDirectionalDir;
 uniform vec3  uViewPos;
 uniform float uShininess;
 uniform float uPlanetType;
@@ -225,6 +229,11 @@ vec3 domainWarp(vec3 p) {
 }
 
 void main() {
+  if (uLightEnable.x + uLightEnable.y + uLightEnable.z < 0.5) {
+    fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
+
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uViewPos - vWorldPos);
 
@@ -335,55 +344,34 @@ void main() {
   vec3 pointDir = pointOffset / max(pointDistance, 0.0001);
   float attenuation = 1.0 / (1.0 + 0.12 * pointDistance
     + 0.08 * pointDistance * pointDistance);
-  vec3 directionalDir = normalize(uDirectionalDir);
 
-  const vec3 ambientColor = vec3(0.08, 0.05, 0.12);
+  const vec3 ambientColor = vec3(0.02, 0.015, 0.01);
   const vec3 pointLightColor = vec3(1.0, 0.92, 0.75);
-  const vec3 directionalLightColor = vec3(0.15, 0.35, 0.65);
 
-  float pointDiffuse = max(dot(N, pointDir), 0.0)
-    * attenuation * uLightEnable.x;
-  float directionalDiffuse = max(dot(N, directionalDir), 0.0);
-  float diffuseStrength = pointDiffuse + directionalDiffuse;
-  float pointDiffuseMix = pointDiffuse / max(diffuseStrength, 0.0001);
-  vec3 diffuseColor = mix(
-    directionalLightColor,
-    pointLightColor,
-    pointDiffuseMix
-  );
-
+  float pointFacing = max(dot(N, pointDir), 0.0);
+  float pointStrength = attenuation * 1.8 * uLightEnable.x;
+  float pointDiffuse = pointFacing * pointStrength;
   float pointSpecular = pow(
     max(dot(reflect(-pointDir, N), V), 0.0),
     uShininess
-  ) * attenuation;
-  pointSpecular *= uLightEnable.x;
-  float directionalSpecular = pow(
-    max(dot(reflect(-directionalDir, N), V), 0.0),
-    uShininess
-  );
-  float specularStrength = pointSpecular + directionalSpecular;
-  float pointSpecularMix = pointSpecular / max(specularStrength, 0.0001);
-  vec3 specularColor = mix(
-    directionalLightColor,
-    pointLightColor,
-    pointSpecularMix
-  );
+  ) * step(0.0001, pointFacing) * pointStrength;
 
-  vec3 ambient = ambientColor * baseColor;
-  vec3 diffuse = diffuseColor * diffuseStrength * baseColor;
-  vec3 specular = specularColor * specularStrength * 0.35;
+  vec3 ambient = ambientColor * baseColor * uLightEnable.x;
+  vec3 diffuse = pointLightColor * pointDiffuse * baseColor;
+  vec3 specular = pointLightColor * pointSpecular * 0.35;
 
   vec3 meteorOffset = uMeteorPos - vWorldPos;
   float meteorDistance = length(meteorOffset);
   vec3 meteorDirection = meteorOffset / max(meteorDistance, 0.0001);
   float meteorAttenuation = 1.0 / (1.0 + 0.16 * meteorDistance
     + 0.12 * meteorDistance * meteorDistance);
-  float meteorDiffuse = max(dot(N, meteorDirection), 0.0)
-    * meteorAttenuation * uMeteorIntensity * uLightEnable.y;
+  float meteorFacing = max(dot(N, meteorDirection), 0.0);
+  float meteorStrength = meteorAttenuation * uMeteorIntensity * uLightEnable.y;
+  float meteorDiffuse = meteorFacing * meteorStrength * 1.5;
   float meteorSpecular = pow(
     max(dot(reflect(-meteorDirection, N), V), 0.0),
-    uShininess
-  ) * meteorAttenuation * uMeteorIntensity * uLightEnable.y;
+    uShininess * 1.5
+  ) * step(0.0001, meteorFacing) * meteorStrength;
   vec3 meteorLight = vec3(0.8, 0.95, 1.0);
   vec3 pulsarOffset = uPulsarPos - vWorldPos;
   float pulsarDistance = length(pulsarOffset);
@@ -395,16 +383,18 @@ void main() {
   float pulsarSpecular = pow(
     max(dot(reflect(-pulsarDirection, N), V), 0.0),
     uShininess
-  ) * pulsarAttenuation * pulsarPulse * 3.2 * uLightEnable.z;
+  ) * step(0.0001, dot(N, pulsarDirection))
+    * pulsarAttenuation * pulsarPulse * 7.0 * uLightEnable.z;
   vec3 pulsarLight = vec3(0.24, 0.58, 1.0);
-  fragColor = vec4(
-    ambient + diffuse + specular
-      + baseColor * meteorLight * meteorDiffuse
-      + meteorLight * meteorSpecular * 0.45,
-    1.0
-  );
-  fragColor.rgb += baseColor * pulsarLight * pulsarDiffuse
-    + pulsarLight * pulsarSpecular;
+  vec3 surfaceColor = ambient + diffuse + specular
+    + baseColor * meteorLight * meteorDiffuse
+    + meteorLight * meteorSpecular * 1.2
+    + baseColor * pulsarLight * pulsarDiffuse;
+  vec3 headroom = max(vec3(1.0) - surfaceColor, vec3(0.0));
+  vec3 pulsarHighlight = headroom * (1.0 - exp(
+    -pulsarLight * pulsarSpecular / max(headroom, vec3(0.0001))
+  ));
+  fragColor = vec4(surfaceColor + pulsarHighlight, 1.0);
 }
 `;
 
@@ -462,9 +452,9 @@ const Mat4 = {
     if (!det) return new Float32Array([1,0,0, 0,1,0, 0,0,1]);
     det = 1 / det;
     return new Float32Array([
-      b01*det, (-a22*a01 + a02*a21)*det, ( a12*a01 - a02*a11)*det,
-      b11*det, ( a22*a00 - a02*a20)*det, (-a12*a00 + a02*a10)*det,
-      b21*det, (-a21*a00 + a01*a20)*det, ( a11*a00 - a01*a10)*det]);
+      b01*det, b11*det, b21*det,
+      (-a22*a01 + a02*a21)*det, ( a22*a00 - a02*a20)*det, (-a21*a00 + a01*a20)*det,
+      ( a12*a01 - a02*a11)*det, (-a12*a00 + a02*a10)*det, ( a11*a00 - a01*a10)*det]);
   },
 };
 
@@ -497,7 +487,7 @@ const meteorVertexArray = gl.createVertexArray();
 
 const U = {};
 ['uModel','uView','uProj','uNormalMat','uBaseColor','uLightPos',
- 'uMeteorPos','uFlareDirection','uDirectionalDir','uViewPos','uShininess',
+ 'uMeteorPos','uFlareDirection','uViewPos','uShininess',
  'uPulsarPos','uPlanetType','uPulsarBeam','uSunRotation','uMeteorIntensity',
  'uLightEnable','uTime'].forEach(function (n) {
   U[n] = gl.getUniformLocation(program, n);
@@ -524,6 +514,7 @@ function createMesh(mesh) {
 
 const sphere = createMesh(makeSphere(32));
 const jet = createMesh(makeJet(24, 1.5, 0.075));
+const sunCenter = [0, 1.6, 0];
 
 gl.enable(gl.DEPTH_TEST);
 
@@ -589,7 +580,7 @@ function draw(mesh, model, color, shininess, planetType, time, pulsarBeam = 0) {
 
 function drawSatellite(time, orbitRadius, size, phase, orbitSpeed, color) {
   let model = Mat4.multiply(
-    Mat4.translate(0, 1.6, 0),
+    Mat4.translate(sunCenter[0], sunCenter[1], sunCenter[2]),
     Mat4.rotateY(time * orbitSpeed + phase)
   );
   model = Mat4.multiply(model, Mat4.translate(orbitRadius, 0, 0));
@@ -599,7 +590,7 @@ function drawSatellite(time, orbitRadius, size, phase, orbitSpeed, color) {
 
 function drawPlanet(time) {
   let model = Mat4.multiply(
-    Mat4.translate(0, 1.6, 0),
+    Mat4.translate(sunCenter[0], sunCenter[1], sunCenter[2]),
     Mat4.rotateY(time * 0.006 + 3.6)
   );
   model = Mat4.multiply(model, Mat4.translate(2.25, 0, 0));
@@ -640,7 +631,7 @@ function render() {
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   gl.viewport(0, 0, canvas.width, canvas.height);
 
-  gl.clearColor(0.005, 0.007, 0.018, 1.0);
+  gl.clearColor(0.0, 0.0, 0.0, 1.0);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
   const t = (performance.now() - startTime) / 1000;
@@ -678,31 +669,17 @@ function render() {
   const view = Mat4.lookAt(eye, [0, 1.0, 0], [0, 1, 0]);
   const proj = Mat4.perspective(Math.PI / 4, canvas.width / canvas.height, 0.1, 200);
 
-  const planetCenter = [0, 1.6, 0];
   const pulsarPosition = [-3.5, 2.5, -1.5];
   const sunRotation = t * 0.15;
   const localFlareDirection = [0.45, 0.35, 0.82];
-  const flareDirection = [
-    Math.cos(sunRotation) * localFlareDirection[0]
-      + Math.sin(sunRotation) * localFlareDirection[2],
-    localFlareDirection[1],
-    -Math.sin(sunRotation) * localFlareDirection[0]
-      + Math.cos(sunRotation) * localFlareDirection[2]
-  ];
-  const lightPos = [
-    planetCenter[0] + flareDirection[0] * 1.32,
-    planetCenter[1] + flareDirection[1] * 1.32,
-    planetCenter[2] + flareDirection[2] * 1.32
-  ];
 
   gl.useProgram(program);
   gl.uniformMatrix4fv(U.uView, false, view);
   gl.uniformMatrix4fv(U.uProj, false, proj);
-  gl.uniform3fv(U.uLightPos, lightPos);
+  gl.uniform3fv(U.uLightPos, sunCenter);
   gl.uniform3fv(U.uPulsarPos, pulsarPosition);
   gl.uniform3fv(U.uMeteorPos, meteorPosition);
   gl.uniform3fv(U.uFlareDirection, localFlareDirection);
-  gl.uniform3f(U.uDirectionalDir, 0.0, 1.0, 0.0);
   gl.uniform3fv(U.uViewPos, eye);
   gl.uniform1f(U.uSunRotation, sunRotation);
   gl.uniform1f(U.uMeteorIntensity, meteorIntensity);
@@ -714,7 +691,7 @@ function render() {
   );
 
   let m = Mat4.multiply(
-    Mat4.translate(planetCenter[0], planetCenter[1], planetCenter[2]),
+    Mat4.translate(sunCenter[0], sunCenter[1], sunCenter[2]),
     Mat4.rotateY(sunRotation)
   );
   m = Mat4.multiply(m, Mat4.scale(1.35, 1.35, 1.35));
